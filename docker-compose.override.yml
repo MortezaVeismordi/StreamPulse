@@ -1,0 +1,20 @@
+version: "3.9"
+# Development overrides - hot reload, debug ports
+services:
+  django:
+    environment:
+      DJANGO_DEBUG: "True"
+    command: >
+      sh -c "python manage.py migrate &&
+             python manage.py runserver 0.0.0.0:8000"
+  
+  node:
+    environment:
+      NODE_ENV: development
+    command: npm run dev
+
+  nextjs:
+    environment:
+      NODE_ENV: development
+      NEXTJS_BUILD_TARGET: development
+    command: npm run dev

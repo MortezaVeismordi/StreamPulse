@@ -1,0 +1,203 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-streamdb}
+      POSTGRES_USER: ${POSTGRES_USER:-streamuser}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-streampass}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-streamuser} -d ${POSTGRES_DB:-streamdb}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    command: >
+      postgres
+      -c max_connections=200
+      -c shared_buffers=256MB
+      -c effective_cache_size=1GB
+      -c maintenance_work_mem=64MB
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes --maxmemory ${REDIS_MAXMEMORY:-256mb} --maxmemory-policy ${REDIS_MAXMEMORY_POLICY:-allkeys-lru}
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    volumes:
+      - minio_data:/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  createbuckets:
+    image: minio/mc:latest
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      /usr/bin/mc alias set myminio http://minio:9000 ${MINIO_ROOT_USER:-minioadmin} ${MINIO_ROOT_PASSWORD:-minioadmin};
+      /usr/bin/mc mb myminio/streams --ignore-existing;
+      /usr/bin/mc anonymous set download myminio/streams;
+      echo 'MinIO buckets ready';
+      exit 0;
+      "
+
+  srs:
+    image: ossrs/srs:5
+    restart: unless-stopped
+    ports:
+      - "1935:1935"   # RTMP
+      - "1985:1985"   # HTTP API
+      - "8080:8080"   # HTTP-FLV / HLS
+    volumes:
+      - ./media-server/srs.conf:/usr/local/srs/conf/srs.conf:ro
+      - srs_hls:/tmp/hls
+    command: ./objs/srs -c conf/srs.conf
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:1985/api/v1/versions"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  django:
+    build:
+      context: ./backend/django
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-dev-secret-change-me}
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-True}
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-*}
+      DJANGO_DATABASE_URL: ${DJANGO_DATABASE_URL:-postgres://streamuser:streampass@postgres:5432/streamdb}
+      DJANGO_REDIS_URL: ${DJANGO_REDIS_URL:-redis://redis:6379/0}
+      DJANGO_CORS_ALLOWED_ORIGINS: ${DJANGO_CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:8088}
+      DJANGO_MINIO_ENDPOINT: ${DJANGO_MINIO_ENDPOINT:-minio:9000}
+      DJANGO_MINIO_ACCESS_KEY: ${DJANGO_MINIO_ACCESS_KEY:-minioadmin}
+      DJANGO_MINIO_SECRET_KEY: ${DJANGO_MINIO_SECRET_KEY:-minioadmin}
+      DJANGO_MINIO_BUCKET_NAME: ${DJANGO_MINIO_BUCKET_NAME:-streams}
+      DJANGO_MINIO_SECURE: ${DJANGO_MINIO_SECURE:-False}
+      DJANGO_SITE_URL: ${DJANGO_SITE_URL:-http://localhost:8088}
+    volumes:
+      - ./backend/django:/app:cached
+    ports:
+      - "8000:8000"
+    command: >
+      sh -c "python manage.py migrate &&
+             python manage.py runserver 0.0.0.0:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/health/"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  node:
+    build:
+      context: ./backend/node
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_PORT: ${NODE_PORT:-3001}
+      NODE_REDIS_URL: ${NODE_REDIS_URL:-redis://redis:6379/1}
+      NODE_DJANGO_API_URL: ${NODE_DJANGO_API_URL:-http://django:8000/api/v1}
+      NODE_JWT_SECRET: ${NODE_JWT_SECRET:-dev-secret-change-me}
+      NODE_CORS_ORIGIN: ${NODE_CORS_ORIGIN:-http://localhost:8088,http://localhost:3000}
+      NODE_CHAT_RATE_LIMIT_PER_SECOND: ${NODE_CHAT_RATE_LIMIT_PER_SECOND:-5}
+      NODE_CHAT_RATE_LIMIT_BURST: ${NODE_CHAT_RATE_LIMIT_BURST:-10}
+      DATABASE_URL: ${DJANGO_DATABASE_URL:-postgres://streamuser:streampass@postgres:5432/streamdb}
+    volumes:
+      - ./backend/node:/app:cached
+      - /app/node_modules
+    ports:
+      - "3001:3001"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3001/realtime/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  nextjs:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: ${NEXTJS_BUILD_TARGET:-development}
+    restart: unless-stopped
+    depends_on:
+      - django
+      - node
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8088/api/v1}
+      NEXT_PUBLIC_WS_URL: ${NEXT_PUBLIC_WS_URL:-ws://localhost:8088/ws}
+      NEXT_PUBLIC_REALTIME_URL: ${NEXT_PUBLIC_REALTIME_URL:-http://localhost:8088/realtime}
+      NEXT_PUBLIC_SITE_NAME: ${NEXT_PUBLIC_SITE_NAME:-StreamPlatform}
+      NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:8088}
+    volumes:
+      - ./frontend:/app:cached
+      - /app/node_modules
+      - /app/.next
+    ports:
+      - "3000:3000"
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      - django
+      - node
+      - nextjs
+      - srs
+    ports:
+      - "8088:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - srs_hls:/var/hls:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost/health"]
+      interval: 10s
+      retries: 3
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+  srs_hls:
