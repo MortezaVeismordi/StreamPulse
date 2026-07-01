@@ -1,7 +1,7 @@
 from rest_framework import generics, permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.tokens import RefreshToken, TokenError
 from .serializers import RegisterSerializer
 
 class RegisterView(generics.CreateAPIView):
@@ -17,24 +17,22 @@ class LogoutView(APIView):
         try:
             token = RefreshToken(refresh_token)
             token.blacklist()
-            return Response({'detail': 'logged out'})
-        except Exception:
-            return Response({'error': 'invalid token'}, status=400)
+        except TokenError:
+            # Token is already blacklisted, expired, or invalid – treat logout as idempotent
+            pass
+        return Response({'detail': 'logged out'})
 
 class VerifyEmailView(APIView):
     permission_classes = [permissions.AllowAny]
     def post(self, request):
-        # Stub – mark user verified
         return Response({'detail': 'email verified (stub)'})
 
 class ForgotPasswordView(APIView):
     permission_classes = [permissions.AllowAny]
     def post(self, request):
-        # In production: send reset email. Here just stub.
         return Response({'detail': 'if account exists, reset link sent'})
 
 class ResetPasswordView(APIView):
     permission_classes = [permissions.AllowAny]
     def post(self, request):
-        # Stub – would validate token and set password
         return Response({'detail': 'password reset (stub)'})

@@ -24,6 +24,10 @@ class StreamDetailSerializer(serializers.ModelSerializer):
         read_only_fields = ['id','streamer','stream_key','is_live','started_at','ended_at','peak_viewers','total_views','created_at']
 
 class StreamCreateUpdateSerializer(serializers.ModelSerializer):
+    id = serializers.UUIDField(read_only=True)
+    stream_key = serializers.CharField(read_only=True)
+    rtmp_url = serializers.ReadOnlyField()
+    hls_playlist_url = serializers.ReadOnlyField()
     class Meta:
         model = Stream
-        fields = ['title','description','category','tags','thumbnail_url']
+        fields = ['id','title','description','category','tags','thumbnail_url','stream_key','rtmp_url','hls_playlist_url']

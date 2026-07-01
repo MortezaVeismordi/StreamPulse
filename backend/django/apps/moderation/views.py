@@ -7,6 +7,7 @@ from .models import ModerationAction
 from .serializers import ModerationActionSerializer
 from apps.chat.models import ChatMessage
 from django.contrib.auth import get_user_model
+from common.realtime import publish_event
 
 User = get_user_model()
 
@@ -18,18 +19,31 @@ class TimeoutView(generics.CreateAPIView):
     serializer_class = ModerationActionSerializer
     permission_classes = [permissions.IsAuthenticated]
     def perform_create(self, serializer):
-        serializer.save(action_type='timeout', moderator_user=self.request.user)
+        action = serializer.save(action_type='timeout', moderator_user=self.request.user)
+        # publish to Node
+        if action.stream_id:
+            publish_event('user:timeout', stream_id=action.stream_id, payload={
+                'targetUsername': action.target_user.username,
+                'targetUserId': str(action.target_user.id),
+                'duration': action.duration_seconds,
+                'reason': action.reason
+            })
 
 class BanView(generics.CreateAPIView):
     serializer_class = ModerationActionSerializer
     permission_classes = [permissions.IsAuthenticated]
     def perform_create(self, serializer):
-        serializer.save(action_type='ban', moderator_user=self.request.user)
+        action = serializer.save(action_type='ban', moderator_user=self.request.user)
+        if action.stream_id:
+            publish_event('user:banned', stream_id=action.stream_id, payload={
+                'targetUsername': action.target_user.username,
+                'targetUserId': str(action.target_user.id),
+                'reason': action.reason
+            })
 
 @api_view(['DELETE'])
 @permission_classes([permissions.IsAuthenticated])
 def unban_view(request, user_id):
-    # user_id is actually username in spec – support both
     try:
         target = User.objects.get(username=user_id)
     except User.DoesNotExist:
@@ -56,4 +70,6 @@ def delete_message_view(request, message_id):
         action_type='delete_message',
         reason=f'message {message_id}'
     )
+    # notify chat clients
+    publish_event('chat:deleted', stream_id=msg.stream_id, payload={'messageId': msg.id})
     return Response({'detail': 'deleted'})

@@ -75,8 +75,7 @@ services:
     restart: unless-stopped
     ports:
       - "1935:1935"   # RTMP
-      - "1985:1985"   # HTTP API
-      - "8080:8080"   # HTTP-FLV / HLS
+      - "1985:1985"   # HTTP APIcls
     volumes:
       - ./media-server/srs.conf:/usr/local/srs/conf/srs.conf:ro
       - srs_hls:/tmp/hls
@@ -144,6 +143,7 @@ services:
       NODE_CHAT_RATE_LIMIT_PER_SECOND: ${NODE_CHAT_RATE_LIMIT_PER_SECOND:-5}
       NODE_CHAT_RATE_LIMIT_BURST: ${NODE_CHAT_RATE_LIMIT_BURST:-10}
       DATABASE_URL: ${DJANGO_DATABASE_URL:-postgres://streamuser:streampass@postgres:5432/streamdb}
+      NODE_PUBLISH_SECRET: ${NODE_PUBLISH_SECRET:-internal-publish-secret-change-me}
     volumes:
       - ./backend/node:/app:cached
       - /app/node_modules

@@ -7,6 +7,7 @@ from django.shortcuts import get_object_or_404
 from .models import Stream, generate_stream_key
 from .serializers import StreamListSerializer, StreamDetailSerializer, StreamCreateUpdateSerializer
 from common.pagination import StandardResultsSetPagination
+from common.realtime import publish_event
 
 class StreamListCreateView(generics.ListCreateAPIView):
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
@@ -62,6 +63,7 @@ def end_stream(request, pk):
     stream.is_live = False
     stream.ended_at = timezone.now()
     stream.save(update_fields=['is_live','ended_at'])
+    publish_event('stream:ended', stream_id=stream.id, payload={'streamId': str(stream.id)})
     return Response({'detail': 'stream ended'})
 
 @api_view(['GET', 'POST'])
@@ -84,10 +86,17 @@ def stream_key_view(request):
 def on_publish(request):
     stream_key = request.data.get('stream', '')
     try:
-        stream = Stream.objects.get(stream_key=stream_key)
+        stream = Stream.objects.select_related('streamer').get(stream_key=stream_key)
         stream.is_live = True
         stream.started_at = timezone.now()
         stream.save(update_fields=['is_live','started_at'])
+        # Notify followers via Node
+        publish_event('stream:go_live', stream_id=stream.id, payload={
+            'streamerId': str(stream.streamer.id),
+            'username': stream.streamer.username,
+            'title': stream.title,
+            'thumbnail': stream.thumbnail_url
+        })
         return Response({'code': 0})
     except Stream.DoesNotExist:
         return Response({'code': 1}, status=403)
@@ -96,5 +105,9 @@ def on_publish(request):
 @permission_classes([permissions.AllowAny])
 def on_unpublish(request):
     stream_key = request.data.get('stream', '')
-    Stream.objects.filter(stream_key=stream_key).update(is_live=False, ended_at=timezone.now())
+    streams = Stream.objects.filter(stream_key=stream_key)
+    stream_id = streams.first().id if streams.exists() else None
+    streams.update(is_live=False, ended_at=timezone.now())
+    if stream_id:
+        publish_event('stream:ended', stream_id=stream_id, payload={'streamId': str(stream_id)})
     return Response({'code': 0})
