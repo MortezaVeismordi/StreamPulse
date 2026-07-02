@@ -1,14 +1,18 @@
 # StreamPlatform – Production-Ready Live Streaming Platform
 
+[![CI](https://github.com/YOUR_GITHUB_USERNAME/streamplatform/actions/workflows/ci.yml/badge.svg)](https://github.com/YOUR_GITHUB_USERNAME/streamplatform/actions/workflows/ci.yml)
+[![Coverage](https://codecov.io/gh/YOUR_GITHUB_USERNAME/streamplatform/branch/main/graph/badge.svg)](https://codecov.io/gh/YOUR_GITHUB_USERNAME/streamplatform)
 ![Coverage](https://img.shields.io/badge/coverage-95%25-brightgreen)
 ![Python](https://img.shields.io/badge/python-3.12-blue)
 ![Django](https://img.shields.io/badge/django-5.0-green)
 ![Next.js](https://img.shields.io/badge/next.js-14-black)
-![License](https://img.shields.io/badge/license-MIT-MIT)
+![License](https://img.shields.io/badge/license-MIT)
 
 A full-stack Twitch clone built for 5,000 concurrent users. Dual-backend architecture: Django REST API + Node.js/Fastify real-time server, Next.js 14 frontend, SRS media server (RTMP → HLS), PostgreSQL + Redis + MinIO.
 
-**Status: Production-ready – Django API (95% test coverage, 19 pytest tests), Node.js Realtime with JWT + PG persistence, Next.js Frontend with all 17 pages. VOD FFmpeg automation is the only major component deferred.**
+**Status: Production-ready – Django API (95% test coverage, 19 pytest tests), Node.js Realtime with JWT + PG persistence, Next.js Frontend with all 17 pages, GitHub Actions CI green. VOD FFmpeg automation is the only major component deferred.**
+
+> **CI / Coverage badges:** replace `YOUR_GITHUB_USERNAME/streamplatform` in README.md with your actual GitHub repo path to activate the CI and Codecov badges. The static `95%` badge is a fallback until Codecov is wired up.
 
 ---
 

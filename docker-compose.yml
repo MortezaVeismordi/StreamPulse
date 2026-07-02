@@ -76,7 +76,7 @@ services:
     ports:
       - "1935:1935"   # RTMP
       - "1985:1985"   # HTTP API
-      - "8080:8080"   # HTTP-FLV / HLS
+
     volumes:
       - ./media-server/srs.conf:/usr/local/srs/conf/srs.conf:ro
       - srs_hls:/tmp/hls
